@@ -1,0 +1,178 @@
+--- a/src/plugins/wobblywindows/wobblywindows.h
++++ b/src/plugins/wobblywindows/wobblywindows.h
+@@ -13,6 +13,9 @@
+ #include "effect/offscreeneffect.h"
+ #include "effect/timeline.h"
+ 
++#include <array>
++#include <optional>
++
+ namespace KWin
+ {
+ 
+@@ -106,6 +109,7 @@
+     {
+         QList<Pair> origin;
+         QList<Pair> position;
++        QList<Pair> previousPosition;
+         QList<Pair> velocity;
+         QList<Pair> acceleration;
+         QList<Pair> buffer;
+@@ -130,8 +134,8 @@
+         bool can_wobble_top, can_wobble_left, can_wobble_right, can_wobble_bottom;
+         RectF resize_original_rect;
+ 
+-        AnimationClock clock;
+-        std::chrono::milliseconds accumulatedTime;
++        std::optional<std::chrono::nanoseconds> lastTimestamp;
++        std::chrono::nanoseconds accumulatedTime;
+     };
+ 
+     QHash<const EffectWindow *, WindowWobblyInfos> windows;
+@@ -160,7 +164,7 @@
+ 
+     void initWobblyInfo(WindowWobblyInfos &wwi, RectF geometry) const;
+ 
+-    WobblyWindowsEffect::Pair computeBezierPoint(const WindowWobblyInfos &wwi, Pair point) const;
++    WobblyWindowsEffect::Pair computeBezierPoint(const std::array<Pair, 16> &controlPoints, Pair point) const;
+ 
+     static void heightRingLinearMean(QList<Pair> &data, WindowWobblyInfos &wwi);
+ 
+--- a/src/plugins/wobblywindows/wobblywindows.cpp
++++ b/src/plugins/wobblywindows/wobblywindows.cpp
+@@ -8,9 +8,12 @@
+ */
+ 
+ #include "wobblywindows.h"
++#include "core/renderdevice.h"
+ #include "effect/effecthandler.h"
++#include "scene/scene.h"
+ #include "wobblywindowsconfig.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ 
+ // #define COMPUTE_STATS
+@@ -28,6 +31,8 @@
+ 
+ Q_LOGGING_CATEGORY(KWIN_WOBBLYWINDOWS, "kwin_effect_wobblywindows", QtWarningMsg)
+ 
++using namespace std::chrono_literals;
++
+ namespace KWin
+ {
+ 
+@@ -228,15 +233,39 @@
+     m_drag = drag;
+ }
+ 
+-static const std::chrono::milliseconds integrationStep(10);
++static const std::chrono::milliseconds integrationStep = 10ms;
++
++static std::chrono::nanoseconds tickNanoseconds(std::optional<std::chrono::nanoseconds> &lastTimestamp, const RenderView *view)
++{
++    const std::chrono::nanoseconds timestamp = view->nextPresentationTimestamp();
++    const uint refreshRate = view->repaintDriver() || view->renderDevice()->isSoftwareDevice() ? 0 : view->refreshRate();
++
++    std::chrono::nanoseconds delta = 0ns;
++    if (lastTimestamp) {
++        if (timestamp <= *lastTimestamp) {
++            return 0ns;
++        }
++        delta = timestamp - *lastTimestamp;
++    }
++
++    if (refreshRate) {
++        const uint minRefreshRate = std::min(refreshRate, 60000u);
++        const std::chrono::nanoseconds maximumDeltaTime = std::chrono::nanoseconds(1000s) / minRefreshRate;
++        delta = std::min(delta, maximumDeltaTime);
++    }
++
++    lastTimestamp = timestamp;
++    return delta;
++}
+ 
+ void WobblyWindowsEffect::prePaintWindow(RenderView *view, EffectWindow *w, WindowPrePaintData &data)
+ {
+     auto infoIt = windows.find(w);
+     if (infoIt != windows.end()) {
+-        infoIt->accumulatedTime += infoIt->clock.tick(view);
++        infoIt->accumulatedTime += tickNanoseconds(infoIt->lastTimestamp, view);
+         while (infoIt->accumulatedTime >= integrationStep) {
+             infoIt->accumulatedTime -= integrationStep;
++            infoIt->previousPosition = infoIt->position;
+ 
+             if (!updateWindowWobblyDatas(w, integrationStep.count())) {
+                 break;
+@@ -268,12 +297,25 @@
+         double right = w->width();
+         double bottom = w->height();
+ 
++        const qreal alpha = std::clamp(
++            std::chrono::duration<qreal>(wwi.accumulatedTime) / std::chrono::duration<qreal>(integrationStep),
++            0.0,
++            1.0);
++
++        std::array<Pair, 16> interpolatedPosition;
++        for (unsigned int i = 0; i < wwi.count; ++i) {
++            interpolatedPosition[i] = {
++                std::lerp(wwi.previousPosition[i].x, wwi.position[i].x, alpha),
++                std::lerp(wwi.previousPosition[i].y, wwi.position[i].y, alpha),
++            };
++        }
++
+         quads = quads.makeRegularGrid(m_xTessellation, m_yTessellation);
+         for (int i = 0; i < quads.count(); ++i) {
+             for (int j = 0; j < 4; ++j) {
+                 WindowVertex &v = quads[i][j];
+                 Pair uv = {v.x() / width, v.y() / height};
+-                Pair newPos = computeBezierPoint(wwi, uv);
++                Pair newPos = computeBezierPoint(interpolatedPosition, uv);
+                 v.move(newPos.x - tx, newPos.y - ty);
+             }
+             left = std::min(left, quads[i].left());
+@@ -417,6 +459,7 @@
+ 
+     wwi.origin.resize(wwi.count);
+     wwi.position.resize(wwi.count);
++    wwi.previousPosition.resize(wwi.count);
+     wwi.velocity.resize(wwi.count);
+     wwi.acceleration.resize(wwi.count);
+     wwi.buffer.resize(wwi.count);
+@@ -425,7 +468,7 @@
+     wwi.bezierSurface.resize(wwi.bezierCount);
+ 
+     wwi.status = Moving;
+-    wwi.accumulatedTime = std::chrono::milliseconds(0);
++    wwi.accumulatedTime = 0ns;
+ 
+     qreal x = geometry.x(), y = geometry.y();
+     qreal width = geometry.width(), height = geometry.height();
+@@ -441,6 +484,7 @@
+             unsigned int idx = j * 4 + i;
+             wwi.origin[idx] = initValue;
+             wwi.position[idx] = initValue;
++            wwi.previousPosition[idx] = initValue;
+             wwi.velocity[idx] = nullPair;
+             wwi.constraint[idx] = false;
+             if (i != 4 - 2) { // x grid count - 2, i.e. not the last point
+@@ -461,7 +505,7 @@
+     }
+ }
+ 
+-WobblyWindowsEffect::Pair WobblyWindowsEffect::computeBezierPoint(const WindowWobblyInfos &wwi, Pair point) const
++WobblyWindowsEffect::Pair WobblyWindowsEffect::computeBezierPoint(const std::array<Pair, 16> &controlPoints, Pair point) const
+ {
+     const qreal tx = point.x;
+     const qreal ty = point.y;
+@@ -485,8 +529,8 @@
+     for (unsigned int j = 0; j < 4; ++j) {
+         for (unsigned int i = 0; i < 4; ++i) {
+             // this assume the grid is 4*4
+-            res.x += px[i] * py[j] * wwi.position[i + j * wwi.width].x;
+-            res.y += px[i] * py[j] * wwi.position[i + j * wwi.width].y;
++            res.x += px[i] * py[j] * controlPoints[i + j * 4].x;
++            res.y += px[i] * py[j] * controlPoints[i + j * 4].y;
+         }
+     }
+ 

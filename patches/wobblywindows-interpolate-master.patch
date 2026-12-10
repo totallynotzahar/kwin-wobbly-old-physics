@@ -1,0 +1,109 @@
+--- a/src/plugins/wobblywindows/wobblywindows.h
++++ b/src/plugins/wobblywindows/wobblywindows.h
+@@ -13,6 +13,8 @@
+ #include "effect/offscreeneffect.h"
+ #include "effect/timeline.h"
+ 
++#include <array>
++
+ namespace KWin
+ {
+ 
+@@ -106,6 +108,7 @@
+     {
+         QList<Pair> origin;
+         QList<Pair> position;
++        QList<Pair> previousPosition;
+         QList<Pair> velocity;
+         QList<Pair> acceleration;
+         QList<Pair> buffer;
+@@ -160,7 +163,7 @@
+ 
+     void initWobblyInfo(WindowWobblyInfos &wwi, RectF geometry) const;
+ 
+-    WobblyWindowsEffect::Pair computeBezierPoint(const WindowWobblyInfos &wwi, Pair point) const;
++    WobblyWindowsEffect::Pair computeBezierPoint(const std::array<Pair, 16> &controlPoints, Pair point) const;
+ 
+     static void heightRingLinearMean(QList<Pair> &data, WindowWobblyInfos &wwi);
+ 
+--- a/src/plugins/wobblywindows/wobblywindows.cpp
++++ b/src/plugins/wobblywindows/wobblywindows.cpp
+@@ -11,6 +11,7 @@
+ #include "effect/effecthandler.h"
+ #include "wobblywindowsconfig.h"
+ 
++#include <algorithm>
+ #include <cmath>
+ 
+ // #define COMPUTE_STATS
+@@ -252,6 +253,7 @@
+         infoIt->accumulatedTime += infoIt->clock.tick(view);
+         while (infoIt->accumulatedTime >= integrationStep) {
+             infoIt->accumulatedTime -= integrationStep;
++            infoIt->previousPosition = infoIt->position;
+ 
+             if (!updateWindowWobblyDatas(w, integrationStep.count())) {
+                 break;
+@@ -283,12 +285,25 @@
+         double right = w->width();
+         double bottom = w->height();
+ 
++        const qreal alpha = std::clamp(
++            std::chrono::duration<qreal>(wwi.accumulatedTime) / std::chrono::duration<qreal>(integrationStep),
++            0.0,
++            1.0);
++
++        std::array<Pair, 16> interpolatedPosition;
++        for (unsigned int i = 0; i < wwi.count; ++i) {
++            interpolatedPosition[i] = {
++                std::lerp(wwi.previousPosition[i].x, wwi.position[i].x, alpha),
++                std::lerp(wwi.previousPosition[i].y, wwi.position[i].y, alpha),
++            };
++        }
++
+         quads = quads.makeRegularGrid(m_xTessellation, m_yTessellation);
+         for (int i = 0; i < quads.count(); ++i) {
+             for (int j = 0; j < 4; ++j) {
+                 WindowVertex &v = quads[i][j];
+                 Pair uv = {v.x() / width, v.y() / height};
+-                Pair newPos = computeBezierPoint(wwi, uv);
++                Pair newPos = computeBezierPoint(interpolatedPosition, uv);
+                 v.move(newPos.x - tx, newPos.y - ty);
+             }
+             left = std::min(left, quads[i].left());
+@@ -432,6 +447,7 @@
+ 
+     wwi.origin.resize(wwi.count);
+     wwi.position.resize(wwi.count);
++    wwi.previousPosition.resize(wwi.count);
+     wwi.velocity.resize(wwi.count);
+     wwi.acceleration.resize(wwi.count);
+     wwi.buffer.resize(wwi.count);
+@@ -456,6 +472,7 @@
+             unsigned int idx = j * 4 + i;
+             wwi.origin[idx] = initValue;
+             wwi.position[idx] = initValue;
++            wwi.previousPosition[idx] = initValue;
+             wwi.velocity[idx] = nullPair;
+             wwi.constraint[idx] = false;
+             if (i != 4 - 2) { // x grid count - 2, i.e. not the last point
+@@ -476,7 +493,7 @@
+     }
+ }
+ 
+-WobblyWindowsEffect::Pair WobblyWindowsEffect::computeBezierPoint(const WindowWobblyInfos &wwi, Pair point) const
++WobblyWindowsEffect::Pair WobblyWindowsEffect::computeBezierPoint(const std::array<Pair, 16> &controlPoints, Pair point) const
+ {
+     const qreal tx = point.x;
+     const qreal ty = point.y;
+@@ -500,8 +517,8 @@
+     for (unsigned int j = 0; j < 4; ++j) {
+         for (unsigned int i = 0; i < 4; ++i) {
+             // this assume the grid is 4*4
+-            res.x += px[i] * py[j] * wwi.position[i + j * wwi.width].x;
+-            res.y += px[i] * py[j] * wwi.position[i + j * wwi.width].y;
++            res.x += px[i] * py[j] * controlPoints[i + j * 4].x;
++            res.y += px[i] * py[j] * controlPoints[i + j * 4].y;
+         }
+     }
+ 

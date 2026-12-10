@@ -17,16 +17,18 @@ Personally I prefer the old 6.8.3 physics feel on 144 Hz, so this repo keeps bot
 
 - `patches/wobblywindows-old-physics-6.8.4.patch` - reverts `ef71b9fe` cleanly. Brings back exact KWin 6.8.3 behavior (smooth 144 Hz, tighter feel, zero interpolation lag).
 - `patches/wobblywindows-interpolate-6.8.4.patch` - keeps the fixed 10 ms step from `#525465`, adds `std::lerp` interpolation on the 16 Bezier control points + local nanosecond timestamps (no `libkwin` ABI break). Smooth 144 Hz with the new physics.
-- `patches/wobblywindows-interpolate-master.patch` - minimal interpolation patch against KWin `master` (where `AnimationClock::tick()` already returns `std::chrono::nanoseconds`).
+- `patches/wobblywindows-interpolate-master.patch` - minimal interpolation patch against KWin `master` (submitted upstream as [plasma/kwin!10616](https://invent.kde.org/plasma/kwin/-/merge_requests/10616), where `AnimationClock::tick()` already returns `std::chrono::nanoseconds`).
 
 ## Building on Arch / CachyOS
 
-The included `PKGBUILD` builds `kwin 6.8.4` with the old-physics patch by default (`_mode=old`). Set `_mode=interpolate` if you want the new physics with smooth 144 Hz interpolation instead.
+The included `PKGBUILD` builds `kwin 6.8.4` with the old-physics patch by default (`_mode=old`). Pass `_mode=interpolate` if you want the new physics with smooth 144 Hz interpolation instead.
 
 ```bash
 git clone https://github.com/totallynotzahar/kwin-wobbly-old-physics.git
 cd kwin-wobbly-old-physics
 makepkg -si
+# or for the new physics + interpolation:
+_mode=interpolate makepkg -si
 ```
 
 If you're on CachyOS (`cachyos-extra-v3`), set `pkgrel=1.1` in `PKGBUILD` so it matches the repo version and gets replaced automatically on the next KWin update. After installing, log out and back in (or reboot) to reload `kwin_wayland`.

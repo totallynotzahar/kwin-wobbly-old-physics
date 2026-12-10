@@ -1,6 +1,6 @@
 # Based on Arch Linux kwin PKGBUILD
 # _mode: "old" (revert ef71b9fe, 6.8.3 feel) or "interpolate" (fixed 10ms step + lerp)
-_mode=old
+_mode=${_mode:-old}
 
 pkgname=kwin
 pkgver=6.8.4

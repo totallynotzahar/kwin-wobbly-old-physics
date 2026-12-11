@@ -15,9 +15,9 @@ Personally I prefer the old 6.8.3 physics feel on 144 Hz, so this repo keeps bot
 
 ## Patches
 
-- `patches/wobblywindows-old-physics-6.8.4.patch` - reverts `ef71b9fe` cleanly. Brings back exact KWin 6.8.3 behavior (smooth 144 Hz, tighter feel, zero interpolation lag).
-- `patches/wobblywindows-interpolate-6.8.4.patch` - keeps the fixed 10 ms step from `#525465`, adds `std::lerp` interpolation on the 16 Bezier control points + local nanosecond timestamps (no `libkwin` ABI break). Smooth 144 Hz with the new physics.
-- `patches/wobblywindows-interpolate-master.patch` - minimal interpolation patch against KWin `master` (submitted upstream as [plasma/kwin!10616](https://invent.kde.org/plasma/kwin/-/merge_requests/10616), where `AnimationClock::tick()` already returns `std::chrono::nanoseconds`).
+- `wobblywindows-old-physics-6.8.4.patch` - reverts `ef71b9fe` cleanly. Brings back exact KWin 6.8.3 behavior (smooth 144 Hz, tighter feel, zero interpolation lag).
+- `wobblywindows-interpolate-6.8.4.patch` - keeps the fixed 10 ms step from `#525465`, adds `std::lerp` interpolation on the 16 Bezier control points + local nanosecond timestamps (no `libkwin` ABI break). Smooth 144 Hz with the new physics.
+- `wobblywindows-interpolate-master.patch` - minimal interpolation patch against KWin `master` (submitted upstream as [plasma/kwin!10616](https://invent.kde.org/plasma/kwin/-/merge_requests/10616), where `AnimationClock::tick()` already returns `std::chrono::nanoseconds`).
 
 ## Building on Arch / CachyOS
 

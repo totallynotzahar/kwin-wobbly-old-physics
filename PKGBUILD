@@ -95,8 +95,8 @@ groups=(
 )
 source=(
   https://download.kde.org/stable/plasma/$_dirver/$pkgname-$pkgver.tar.xz
-  patches/wobblywindows-old-physics-6.8.4.patch
-  patches/wobblywindows-interpolate-6.8.4.patch
+  wobblywindows-old-physics-6.8.4.patch
+  wobblywindows-interpolate-6.8.4.patch
 )
 sha256sums=(
   'f5aab060c861f0961b747585da631d7bd781052d5096335af2afbec535daad2b'

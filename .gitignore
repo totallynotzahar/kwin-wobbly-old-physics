@@ -1,5 +1,7 @@
 *.tar.xz
 *.tar.zst
 *.sig
+*.patch
+!wobblywindows-*.patch
 src/
 pkg/

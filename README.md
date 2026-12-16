@@ -31,8 +31,8 @@ makepkg -si
 _mode=interpolate makepkg -si
 ```
 
-If you're on CachyOS (`cachyos-extra-v3`), set `pkgrel=1.1` in `PKGBUILD` so it matches the repo version and gets replaced automatically on the next KWin update. After installing, log out and back in (or reboot) to reload `kwin_wayland`.
+`PKGBUILD` defaults to `pkgrel=2.1` to match CachyOS (`cachyos-extra-v3`) so the next KWin update replaces it automatically (on vanilla Arch `extra`, set `pkgrel=2`). After installing, log out and back in (or reboot) to reload `kwin_wayland`.
 
 ## Supported versions
 
-- KWin `6.8.4` (tested on CachyOS, Wayland, 144 Hz eDP panel)
+- KWin `6.8.4-2` / `6.8.4-2.1` (includes Arch's `610e4f3b` screencasting fix; tested on CachyOS, Wayland, 144 Hz eDP panel)
